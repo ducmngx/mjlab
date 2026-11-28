@@ -4,7 +4,9 @@ Shards are memory-mapped. Each item is a dict of tensors:
 
 - ``map`` ``[2, H, W]``: LiDAR-realistic height (0 where unknown) and the
   known mask (``map_mode``: ``fused`` / ``single`` visibility with
-  ``corrupt_map`` noise, or ``clean``: every cell, no noise);
+  ``corrupt_map`` noise, ``clean``: every cell, no noise, or ``l1``: the
+  robot's own elevation_grid map emulated from the L1's beams, ``map_l1``
+  from ``relabel_l1.py``);
 - ``state`` (33), ``state_true_vel`` (3), ``him_latent`` (16), ``history``
   ``[20, 52]`` (``[20, 36]`` before the latent), ``cmd_seq`` ``[T, 3]``, ``fault`` (24);
 - targets ``dv`` / ``pose`` / ``cmd_path`` ``[T, 3]``, ``upright`` / ``collision`` /
@@ -30,7 +32,7 @@ from failbench.data.build import SPLITS
 from failbench.faults import fault_stratum
 from failbench.sensing import NoiseCfg, corrupt_map
 
-MapMode = Literal["fused", "single", "clean"]
+MapMode = Literal["fused", "single", "clean", "l1"]
 
 _PER_SAMPLE = (
   "state",
@@ -130,6 +132,10 @@ class FailBenchDataset(Dataset):
     if self.map_mode == "clean":
       known = ~torch.isnan(height)
       item["map"] = torch.stack([torch.nan_to_num(height), known.float()])
+    elif self.map_mode == "l1":
+      h_l1 = torch.from_numpy(a["map_l1"][row].astype(np.float32))
+      known = ~torch.isnan(h_l1)
+      item["map"] = torch.stack([torch.nan_to_num(h_l1), known.float()])
     else:
       known = torch.from_numpy(np.array(a[f"known_{self.map_mode}"][row]))
       gen = None
