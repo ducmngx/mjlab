@@ -39,7 +39,8 @@ Inputs: the clean map (trunk-relative heights, NaN = no terrain), what the
 head LiDAR could see of it (``known_single`` from this pose,
 ``known_fused`` from it and the poses ``fuse_back_s`` before; see
 ``failbench/sensing.py``), ``state`` (33: HIM's velocity estimate, angular
-velocity, projected gravity, joint positions and velocities), the true
+velocity, projected gravity, joint positions and velocities; with
+``--odometry`` the first nine are the robot's odometry instead), the true
 velocity, the HIM latent, ``history`` (the last ``history_s`` at
 ``target_hz``, oldest first, ending at the start: ``state``, the command and
 HIM's latent, 52 per step; the latent's drift away from the robot's walk
@@ -237,6 +238,11 @@ class BuildConfig:
   """Samples per visibility batch (GPU memory)."""
   device: str | None = None
   lidar: LidarCfg = field(default_factory=LidarCfg)
+  odometry: bool = False
+  """Take the state's velocity, angular velocity and gravity from the robot's
+  odometry (``<shard>_odom.npz``, ``failbench/data/relabel_odom.py``) instead
+  of HIM's velocity estimate and the true IMU: what the robot's planner
+  holds."""
 
 
 NO_SOURCE = 255
@@ -287,21 +293,31 @@ def build_shard(path: Path, cfg: BuildConfig, device: str) -> Path:
       f"the {cfg.history_s} s history."
     )
 
+  odom = None
+  if cfg.odometry:
+    odom = np.load(path.with_name(f"{path.stem}_odom.npz"))
+    bad = ~np.isfinite(odom["dense_odom_lin_vel_b"][idx]).all(axis=(1, 2))
+    if bad.any():
+      raise ValueError(f"{path}: {int(bad.sum())} kept trials lack odometry.")
+
   def dense(name: str) -> torch.Tensor:
-    return torch.as_tensor(raw[f"dense_{name}"][idx], device=device)
+    src = odom if odom is not None and name.startswith("odom_") else raw
+    return torch.as_tensor(src[f"dense_{name}"][idx], device=device)
 
   pos, quat = dense("base_pos_w"), dense("base_quat_w")
   cmd, lin, ang = dense("cmd"), dense("lin_vel_b"), dense("ang_vel_b")
   tilt, trunk = dense("tilt"), dense("trunk_contact")
   base_height = dense("base_height")
+  if odom is not None:
+    state_vel = [
+      dense("odom_lin_vel_b"),
+      dense("odom_ang_vel_b"),
+      dense("odom_projected_gravity"),
+    ]
+  else:
+    state_vel = [dense("him_vel_est"), ang, dense("projected_gravity")]
   state_all = torch.cat(
-    [
-      dense("him_vel_est"),
-      ang,
-      dense("projected_gravity"),
-      dense("joint_pos"),
-      dense("joint_vel"),
-    ],
+    [*state_vel, dense("joint_pos"), dense("joint_vel")],
     dim=-1,
   )
   latent = dense("him_latent")

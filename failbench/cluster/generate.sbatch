@@ -32,6 +32,12 @@
 #               PlannerDriveCfg), e.g. a path library, driving styles and
 #               random commits; empty (the default) is the stock planner
 #               straight at the goal around random phantoms
+#   TERRAIN     overrides the preset picked from the seed (e.g. home)
+#   PLANT       mjlab (default) or robot (the real robot's plant,
+#               failbench/plant.py)
+#   ODOMETRY    1: also write the robot odometry's inputs and skip the build;
+#               then run failbench/cluster/relabel_odom.sbatch, which adds the
+#               odometry and builds (on CPU)
 #
 # The planner-driven v3 data (mostly MPPI, some DWB), seeds 0-49:
 #
@@ -44,6 +50,12 @@
 # submit limit):
 #
 #   sbatch --array=50-89 --export=ALL,ROUNDS=1,DRIVER=mix,PREFAULT_MIX="0.6 0.1 0.1 0.1 0.1",DRIVE_EXTRA="--driver.library /scratch/$USER/failbench/paths_v1.npz --driver.corner-prob 0.5 --driver.style-range 0.5 2.0 --driver.random-prob 0.2",RAW=/scratch/$USER/failbench/raw_v5,SAMPLES=/scratch/$USER/failbench/samples_driven_v5 failbench/cluster/generate.sbatch
+#
+# The fim-nav home data (the robot's plant and odometry, indoor floors; no
+# map or latent is used downstream), seeds 300-339 per block of 40:
+#
+#   sbatch --array=300-339 --export=ALL,ROUNDS=1,TERRAIN=home,PLANT=robot,ODOMETRY=1,DRIVER=mix,PREFAULT_MIX="0.6 0.1 0.1 0.1 0.1",DRIVE_EXTRA="--driver.library /scratch/$USER/failbench/paths_v1.npz --driver.corner-prob 0.5 --driver.style-range 0.5 2.0 --driver.random-prob 0.2",RAW=/scratch/$USER/failbench/raw_home,SAMPLES=/scratch/$USER/failbench/samples_home failbench/cluster/generate.sbatch
+#   sbatch --array=300-339 --export=ALL,RAW=/scratch/$USER/failbench/raw_home,SAMPLES=/scratch/$USER/failbench/samples_home failbench/cluster/relabel_odom.sbatch
 #
 # The low-speed shards (faults at rest, setting off, slow, just stopped),
 # seeds 60-119:
@@ -98,11 +110,14 @@ if [ -n "$DRIVER" ]; then
   driven+=("${drive_extra[@]}")
   build=(--horizon-s 3.0)
 fi
+PLANT="${PLANT:-mjlab}"
+odometry=()
+[ -n "${ODOMETRY:-}" ] && odometry=(--odometry)
 TERRAINS=(rough stairs stairs_up course stairs_tall stairs_up_tall)
 TERRAIN="${TERRAIN:-${TERRAINS[$(( (SEED / 10) % 6 ))]}}"
 
 echo "[failbench] $(date) host=$(hostname) job=${SLURM_JOB_ID:-local} commit=$(git rev-parse --short HEAD)"
-echo "[failbench] terrain=$TERRAIN seed=$SEED envs=$NUM_ENVS rounds=$ROUNDS prefault=${mix[*]} driver=${DRIVER:-none} extra=${DRIVE_EXTRA:-none} -> $SAMPLES"
+echo "[failbench] terrain=$TERRAIN seed=$SEED envs=$NUM_ENVS rounds=$ROUNDS prefault=${mix[*]} driver=${DRIVER:-none} extra=${DRIVE_EXTRA:-none} plant=$PLANT odometry=${ODOMETRY:-0} -> $SAMPLES"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
 
 uv run python -m failbench.scripts.generate \
@@ -114,9 +129,18 @@ uv run python -m failbench.scripts.generate \
   --num-envs "$NUM_ENVS" \
   --rounds "$ROUNDS" \
   --prefault.mix "${mix[@]}" \
+  --plant "$PLANT" \
+  "${odometry[@]}" \
   "${driven[@]}"
 
+if [ -n "${ODOMETRY:-}" ]; then
+  echo "[failbench] $(date) odometry inputs written; build with relabel_odom.sbatch"
+  exit 0
+fi
 shopt -s nullglob
-raw=("$RAW/${TERRAIN}_s${SEED}_r"*.npz)
+raw=()
+for f in "$RAW/${TERRAIN}_s${SEED}_r"*.npz; do
+  [[ "$f" == *_odom*.npz ]] || raw+=("$f")
+done
 uv run python -m failbench.data.build --raw "${raw[@]}" --output-dir "$SAMPLES" "${build[@]}"
 echo "[failbench] $(date) done"

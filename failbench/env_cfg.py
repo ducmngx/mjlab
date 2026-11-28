@@ -18,8 +18,10 @@ column. Rough and course trials fault at a sampled time.
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Literal
 
 import go2_him.him.tasks  # noqa: F401  (registers the Go2 HIM tasks)
+import torch
 from heat_bench.envs_mjlab.fault_impact import fault_elevation_sensor_cfg
 from heat_bench.envs_mjlab.go2_eval_env_cfg import (
   COURSE_SPAWN_POSE_RANGE,
@@ -36,6 +38,7 @@ from failbench.goals import GoalMode, sample_goal
 from failbench.house_terrain import HOUSE_TERRAINS, house_terrain, route_table
 from failbench.l_course import L_CORRIDOR, L_COURSE_TERRAIN, corridor_waypoints
 from failbench.plans import PlanCfg
+from failbench.plant import use_robot_plant
 from failbench.scene_course import (
   CHOICE_COURSE,
   CHOICE_COURSE_TERRAIN,
@@ -93,10 +96,21 @@ from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.tasks.registry import load_env_cfg
 from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
-from mjlab.terrains.config import pyramid_stairs, pyramid_stairs_inv
+from mjlab.terrains.config import (
+  flat,
+  hf_pyramid_slope,
+  hf_pyramid_slope_inv,
+  pyramid_stairs,
+  pyramid_stairs_inv,
+  random_rough,
+  random_spread_boxes,
+)
 from mjlab.terrains.terrain_generator import TerrainGeneratorCfg
 
 DEFAULT_TASK = "Go2-HIM-Rough-Original"
+Plant = Literal["mjlab", "robot"]
+"""``mjlab``: the HIM task's training plant; ``robot``: the real robot's
+(``failbench/plant.py``)."""
 RANDOMIZATION_EVENTS = ("payload", "base_com", "pd_gains", "foot_friction")
 
 MAP_CELLS = 64
@@ -135,8 +149,84 @@ TALL_STAIR_TERRAINS = {
 """FailBench's own presets beside heat_bench's ``FAULT_TERRAINS``: a raised
 pyramid to walk down from its top platform, and a pit to climb out of."""
 
+HOME_STAIRS = dict(
+  step_height_range=(0.02, 0.10),
+  step_width=0.30,
+  platform_width=3.0,
+  border_width=1.0,
+)
+HOME_RAMP = dict(slope_range=(0.0, 0.2), platform_width=2.0, border_width=0.25)
+HOME_TERRAINS_CFG = TerrainGeneratorCfg(
+  size=(8.0, 8.0),
+  border_width=10.0,
+  num_rows=10,
+  num_cols=7,
+  curriculum=True,
+  sub_terrains={
+    "flat": flat(proportion=0.40),
+    # Rugs, mats, door thresholds and cables: thin low boxes on a floor.
+    "rugs": random_spread_boxes(
+      proportion=0.15,
+      add_floor=True,
+      num_boxes=40,
+      box_width_range=(0.05, 1.5),
+      box_length_range=(0.3, 2.0),
+      box_height_range=(0.005, 0.03),
+      platform_width=1.0,
+      border_width=0.25,
+    ),
+    # Uneven floor, up to 3 cm, rougher down the difficulty rows.
+    "low_rough": random_rough(
+      proportion=0.10,
+      noise_range=(0.0, 0.03),
+      noise_step=0.005,
+      scale_with_difficulty=True,
+    ),
+    "stairs": pyramid_stairs(proportion=0.125, **HOME_STAIRS),
+    "stairs_inv": pyramid_stairs_inv(proportion=0.125, **HOME_STAIRS),
+    "ramp": hf_pyramid_slope(proportion=0.05, **HOME_RAMP),
+    "ramp_inv": hf_pyramid_slope_inv(proportion=0.05, **HOME_RAMP),
+  },
+  add_lights=True,
+)
+"""Indoor home floors for the robot's impact model (fim-nav PLAN 2): mostly
+flat, rugs and thresholds up to 3 cm, stairs with 2-10 cm risers (the policy's
+training range; real home stairs are taller and out of scope) and ramps up to
+0.2 grade. Proportions are trial shares: curriculum gives one column per type,
+and ``randomize_terrain_by_proportion`` picks columns by proportion."""
+
+OWN_TERRAINS = {**TALL_STAIR_TERRAINS, "home": HOME_TERRAINS_CFG}
+PROPORTIONAL_TERRAINS = ("home",)
+"""Terrains whose trials pick columns by sub-terrain proportion; mjlab's
+``randomize_terrain`` picks them uniformly."""
+
+
+def randomize_terrain_by_proportion(env, env_ids: torch.Tensor | None) -> None:
+  """``randomize_terrain`` with columns drawn by sub-terrain ``proportion``
+  (rows still uniform)."""
+  terrain = env.scene.terrain
+  if terrain is None or terrain.terrain_origins is None:
+    return
+  if env_ids is None:
+    env_ids = torch.arange(env.num_envs, device=env.device)
+  gen = terrain.cfg.terrain_generator
+  p = torch.tensor(
+    [s.proportion for s in gen.sub_terrains.values()],
+    dtype=torch.float,
+    device=env.device,
+  )
+  n = len(env_ids)
+  num_rows = terrain.terrain_origins.shape[0]
+  terrain.terrain_levels[env_ids] = torch.randint(0, num_rows, (n,), device=env.device)
+  terrain.terrain_types[env_ids] = torch.multinomial(p, n, replacement=True)
+  terrain.env_origins[env_ids] = terrain.terrain_origins[
+    terrain.terrain_levels[env_ids], terrain.terrain_types[env_ids]
+  ]
+
+
 GOAL_MODES: dict[str, GoalMode] = {
   "rough": "free",
+  "home": "free",
   "stairs": "pyramid",
   "stairs_up": "pyramid",
   "stairs_tall": "pyramid",
@@ -244,18 +334,22 @@ def failbench_env_cfg(
   mixture: FaultMixture | None = None,
   prefault: PrefaultCfg | None = None,
   driver: PlannerDriveCfg | None = None,
+  plant: Plant = "mjlab",
 ) -> ManagerBasedRlEnvCfg:
   """``fault_time_s`` applies to rough and course; stair trials fault by
   position (``STAIR_FIRE_RADIUS``) unless a ``driver`` tracks library paths.
   ``prefault``: what trials do before the
   fault (default: walk). ``driver``: a stock planner drives trials around
   phantoms and commits to a candidate at the fault (``failbench/driver.py``)
-  instead of the goal follower and segment plan."""
+  instead of the goal follower and segment plan. ``plant``: ``"robot"`` swaps
+  in the real robot's plant (``failbench/plant.py``)."""
   cfg = load_env_cfg(task, play=True)
   if "actuator_health" in cfg.events:
     raise ValueError("FailBench faults write the force range themselves.")
   for name in RANDOMIZATION_EVENTS:
     cfg.events.pop(name, None)
+  if plant == "robot":
+    use_robot_plant(cfg)
   # The play config re-picks each env's tile after reset_base has placed the
   # robot, leaving env_origins on a tile it isn't on; pick it first instead,
   # since goals and the stair fault trigger are measured from env_origins.
@@ -285,14 +379,16 @@ def failbench_env_cfg(
       "x": (0.0, 0.0),
       "y": (0.0, 0.0),
     }
-  elif terrain in TALL_STAIR_TERRAINS:
+  elif terrain in OWN_TERRAINS:
     # As use_fault_terrain: fresh layout per seed, spawns on every row.
     assert cfg.scene.terrain is not None
-    gen = TALL_STAIR_TERRAINS[terrain]
+    gen = OWN_TERRAINS[terrain]
     if terrain_seed is not None:
       gen = replace(gen, seed=terrain_seed)
     cfg.scene.terrain.terrain_generator = gen
     cfg.scene.terrain.max_init_terrain_level = None
+    if terrain in PROPORTIONAL_TERRAINS:
+      cfg.events["randomize_terrain"].func = randomize_terrain_by_proportion
   else:
     use_fault_terrain(cfg, terrain, terrain_seed)
   if terrain in STAIR_FIRE_RADIUS:

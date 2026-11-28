@@ -36,6 +36,9 @@ A shard (``<output_dir>/<prefix>_r<round>.npz``) holds, per trial ``b``:
 - ``contact_*``: one row per non-foot robot-terrain contact (slot and step)
   at or above ``min_contact_force_n``: env, step, part, world position,
   force magnitude.
+- with ``--odometry``, ``<prefix>_r<round>_odom_in.npz`` beside it: what
+  the robot's odometry needs from the reset on (``failbench/odometry.py``),
+  for ``failbench/data/relabel_odom.py``.
 - ``keep``: the trial ran its full window without an unexpected reset or a
   fall before the fault (``failbench.data.build.fallen``; bumping an
   obstacle before the fault is kept).
@@ -69,8 +72,15 @@ from heat_bench.scripts.policy_loading import load_runner
 from failbench.commands import GoalVelocityCommand, PrefaultCfg
 from failbench.data.build import NO_SOURCE, fallen
 from failbench.driver import PlannerDriveCfg
-from failbench.env_cfg import DEFAULT_TASK, failbench_env_cfg
+from failbench.env_cfg import DEFAULT_TASK, Plant, failbench_env_cfg
 from failbench.faults import FAULT_PARAMS, FAULT_TERM, inject_kinodynamic_fault
+from failbench.odometry import (
+  FOOT_ORDER,
+  PHYSICS_LOG_TERM,
+  PhysicsLog,
+  canonical_order,
+  physics_log_cfg,
+)
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.sensor import GridPatternCfg, RayCastSensor
 from mjlab.utils.torch import configure_torch_backends
@@ -109,6 +119,12 @@ class GenerateConfig:
   candidates at the fault, 3 s open loop; pair with ``--horizon-s 3.5
   --snapshot-s 0`` and build with ``--horizon-s 3``. ``--driver.planner``
   picks Nav2 MPPI or DWB."""
+  plant: Plant = "mjlab"
+  """``robot``: the real robot's plant (``failbench/plant.py``)."""
+  odometry: bool = False
+  """Also write what the robot's odometry needs (``<shard>_odom_in.npz``:
+  the base state every physics step, joints and foot forces every control
+  step, from the reset on), for ``failbench/data/relabel_odom.py``."""
 
 
 HIM_LATENT_DIM = 16
@@ -132,7 +148,7 @@ def _np(x: torch.Tensor) -> np.ndarray:
 
 def run_round(
   cfg: GenerateConfig, env: ManagerBasedRlEnv, wrapped, policy, actor
-) -> dict[str, np.ndarray]:
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray] | None]:
   device = env.device
   n, step_dt = env.num_envs, env.step_dt
   robot = env.scene["robot"]
@@ -208,7 +224,34 @@ def run_round(
   done = torch.zeros(n, dtype=torch.bool, device=device)
   all_envs = torch.arange(n, device=device)
 
+  # The robot odometry's inputs (``--odometry``): foot normal forces, joints
+  # in the estimator's order, and the state at the reset.
+  foot_force = buf(len(FOOT_ORDER))
+  foot_slots = torch.tensor(
+    [
+      [
+        geom_names.index(f"{leg}_foot_collision") * num_slots + k
+        for k in range(num_slots)
+      ]
+      for leg in FOOT_ORDER
+    ],
+    device=device,
+  )
+  joint_canon = torch.as_tensor(canonical_order(robot.joint_names), device=device)
+  physics_log: PhysicsLog | None = None
+  if cfg.odometry:
+    physics_log = env.metrics_manager.cfg[PHYSICS_LOG_TERM].func  # type: ignore[union-attr]
+    assert isinstance(physics_log, PhysicsLog)
+    physics_log.start(full_t * env.cfg.decimation)
+
   obs, _ = wrapped.reset()
+  reset_state = torch.cat(
+    [
+      robot.data.data.qpos[:, robot.indexing.free_joint_q_adr],
+      robot.data.joint_pos[:, joint_canon],
+    ],
+    dim=-1,
+  )
   prev_len = env.episode_length_buf.clone()
   for _ in range(max_steps):
     with torch.no_grad():
@@ -247,6 +290,12 @@ def run_round(
     for k, v in step_values.items():
       dense[k][all_envs, t] = v.to(dense[k].dtype)
     dense["valid"][all_envs, t] = True
+    if physics_log is not None:
+      # Each foot's normal contact force (N), summed over its contacts.
+      assert sensor.data.normal is not None
+      normal = (force_w * sensor.data.normal).sum(-1).abs()
+      normal = torch.where(valid, normal, 0.0)
+      foot_force[all_envs, t] = normal[:, foot_slots].sum(-1)
 
     hit = valid & slot_logged[None, :]
     if hit.any():
@@ -344,7 +393,26 @@ def run_round(
     "joint_names": np.array(fault.joint_names),
     "fault_param_names": np.array(FAULT_PARAMS),
   }
-  return out
+  odom_in = None
+  if physics_log is not None:
+    assert physics_log.buf is not None
+    # From the reset to the end of the latest kept window.
+    last = int((fault.fault_step + hor).clamp(max=full_t - 1).max())
+    dec = env.cfg.decimation
+    odom_in = {
+      "phys": _np(physics_log.buf[:, : last * dec]),
+      "reset": _np(reset_state),
+      "joint_pos": _np(dense["joint_pos"][:, : last + 1][..., joint_canon]),
+      "joint_vel": _np(dense["joint_vel"][:, : last + 1][..., joint_canon]),
+      "foot_force": _np(foot_force[:, : last + 1]),
+      "num_steps": _np((fault.fault_step + hor).clamp(max=last)),
+      "window_start": _np(start),
+      "num_t": np.array(num_t),
+      "keep": _np(keep),
+      "physics_dt": np.array(env.physics_dt),
+      "decimation": np.array(dec),
+    }
+  return out, odom_in
 
 
 def generate(cfg: GenerateConfig) -> list[Path]:
@@ -359,7 +427,10 @@ def generate(cfg: GenerateConfig) -> list[Path]:
     fault_time_s=cfg.fault_time_s,
     prefault=cfg.prefault,
     driver=cfg.driver,
+    plant=cfg.plant,
   )
+  if cfg.odometry:
+    env_cfg.metrics[PHYSICS_LOG_TERM] = physics_log_cfg()
   env_cfg.scene.num_envs = cfg.num_envs
   env = ManagerBasedRlEnv(cfg=env_cfg, device=device)
   wrapped, runner = load_runner(
@@ -374,12 +445,18 @@ def generate(cfg: GenerateConfig) -> list[Path]:
   meta = {k: np.array(str(v)) for k, v in asdict(cfg).items()}
   paths = []
   for r in range(cfg.rounds):
-    out = run_round(cfg, env, wrapped, policy, actor)
+    out, odom_in = run_round(cfg, env, wrapped, policy, actor)
     out |= {f"config_{k}": v for k, v in meta.items()}
     out["terrain"] = np.array(cfg.terrain)
     out["terrain_seed"] = np.array(-1 if cfg.terrain_seed is None else cfg.terrain_seed)
     path = out_dir / f"{prefix}_r{r}.npz"
     np.savez_compressed(path, allow_pickle=False, **out)
+    if odom_in is not None:
+      odom_in["terrain_seed"] = out["terrain_seed"]
+      odom_in["round"] = np.array(r)
+      np.savez(
+        path.with_name(f"{path.stem}_odom_in.npz"), allow_pickle=False, **odom_in
+      )
     kept = int(out["keep"].sum())
     print(f"[INFO] Round {r}: {kept}/{cfg.num_envs} trials kept -> {path}")
     paths.append(path)
