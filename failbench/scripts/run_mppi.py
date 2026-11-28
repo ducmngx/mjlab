@@ -38,7 +38,7 @@ import sys
 import time
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import numpy as np
 import torch
@@ -61,7 +61,7 @@ from heat_bench.scripts.policy_loading import load_runner
 from failbench.commands import GOAL_TERM, GoalVelocityCommand
 from failbench.data.build import FallMonitor, _yaw_rotate_quat, lidar_known
 from failbench.distill.dump import LabelDump
-from failbench.distill.layers import map_layers
+from failbench.distill.layers import SEVERITY_NORM, map_layers
 from failbench.distill.relabel import RelabelSet, relabel_values
 from failbench.env_cfg import (
   DEFAULT_TASK,
@@ -181,12 +181,14 @@ class RunMppiConfig:
   """Show robot 0 in a MuJoCo window paced to the wall clock, with its plan
   and global path."""
   live_brightness: float = 1.0
-  live_map: Literal["none", "model", "scan"] = "none"
+  live_map: Literal["none", "model", "scan", "student"] = "none"
   """``--live``: ``model`` draws the impact model's elevation map input (the
   3.2 m crop round the robot, objects flattened, as the critic gives it) as
   tiles at their height, coloured by height; ``scan`` draws each cell of
   the planner's scan it counts as something to hit (``severity_levels``),
-  coloured by severity."""
+  coloured by severity; ``student`` draws the distilled critic's map layers
+  (``--distilled-critic``): each known cell at its terrain height, those it
+  counts as something to hit coloured by severity."""
   decor: bool | None = None
   """Household objects drawn as stylised figures (``failbench/decor.py``),
   look only: the boxes stay and are all that is checked. None: on with
@@ -221,6 +223,11 @@ class RunMppiConfig:
   got this fraction of its route's straight start-to-goal length along it,
   stratified over each route's robots (``i % routes``) and the same for
   every planner of a seed."""
+  fault_place_along_path: bool = False
+  """With ``fault_place_frac`` on house terrains: measure the fraction and
+  the robot's progress along its route's global path instead of the
+  straight start-to-goal line (routes that double back, e.g. round an
+  island, would otherwise fault only near their start)."""
   fault_window_s: float = 3.0
   """House terrains: safety metrics over this long after each fault (the
   risk critic's horizon; ``failbench.replay.FaultWindow``), in each trial's
@@ -474,6 +481,41 @@ def _model_tiles(
   return world.cpu().numpy(), colours, MAP_RESOLUTION / 2
 
 
+def _student_tiles(
+  layers: torch.Tensor, pos: torch.Tensor, yaw: torch.Tensor, floor: float
+) -> tuple[np.ndarray, np.ndarray, float]:
+  """Robot 0's distilled-critic map ``[1, NUM_LAYERS, H, W]`` (``map_layers``)
+  as tiles for ``LiveView.set_cells``: each known cell at its terrain height
+  over the floor (``floor`` m from the trunk), a hit cell coloured by its
+  severity (the nearest of ``_TILE_RGBA``), the rest blue 0.5 m or more
+  below the floor, white at it, orange 0.5 m or more above."""
+  terrain, known, hit, sev = layers[0].float()
+  j, i = torch.nonzero(known > 0.5, as_tuple=True)
+  h, w = terrain.shape
+  x = (i.float() - (w - 1) / 2) * MAP_RESOLUTION
+  y = (j.float() - (h - 1) / 2) * MAP_RESOLUTION
+  z = terrain[j, i]
+  c, s = torch.cos(yaw[0]), torch.sin(yaw[0])
+  world = torch.stack(
+    [
+      pos[0, 0] + c * x - s * y,
+      pos[0, 1] + s * x + c * y,
+      pos[0, 2] + floor + z + 0.01,
+    ],
+    -1,
+  )
+  f = (z / 0.5).clamp(-1, 1).cpu().numpy()[:, None]
+  white = np.array([0.95, 0.95, 0.95])
+  blue, orange = np.array([0.16, 0.47, 0.84]), np.array([0.92, 0.41, 0.20])
+  rgb = np.where(f < 0, white + (blue - white) * -f, white + (orange - white) * f)
+  colours = np.concatenate([rgb, np.full((len(rgb), 1), 0.6)], 1)
+  is_hit = (hit[j, i] > 0.5).cpu().numpy()
+  keys = torch.tensor(list(_TILE_RGBA), device=layers.device)
+  pick = (sev[j, i, None] * SEVERITY_NORM - keys).abs().argmin(-1).cpu().numpy()
+  colours[is_hit] = np.array(list(_TILE_RGBA.values()))[pick[is_hit]]
+  return world.cpu().numpy(), colours, MAP_RESOLUTION / 2
+
+
 def _set_house_route(terrain: str, spec: str) -> None:
   """Give household layout ``terrain`` the one route ``spec`` (``FROM:TO``)."""
   if terrain not in HOUSE_TERRAINS:
@@ -620,6 +662,8 @@ def run(cfg: RunMppiConfig) -> dict:
     critics: list = []
     if (cfg.distilled_critic or cfg.distill_dump) and not cfg.risk_critic:
       raise ValueError("The distilled critic and its dump need --risk-critic.")
+    if cfg.live_map == "student" and not cfg.distilled_critic:
+      raise ValueError("--live-map student draws the --distilled-critic's map.")
     if cfg.risk_critic:
       risk_critic = RiskCritic(cfg.risk, model)
       if cfg.distilled_critic:
@@ -657,6 +701,11 @@ def run(cfg: RunMppiConfig) -> dict:
     if not isinstance(planner, (Nav2Mppi, Dwb)) or cfg.global_route:
       raise ValueError("House terrains run nav2 or dwb on their own routes.")
     route_w, route_real = _house_routes(house, env.scene.env_origins, planner.cfg)
+  fault_path = (
+    route_w.clone()
+    if cfg.fault_place_along_path and route_w is not None and frac is not None
+    else None
+  )
   window = (
     None
     if house is None
@@ -879,10 +928,16 @@ def run(cfg: RunMppiConfig) -> dict:
     if i == 0:
       start_z = pos[:, 2].clone()
       spawn_xy = pos[:, :2].clone()
-      if frac is not None:
+      if frac is not None and fault_path is not None:
+        span = fault_path.diff(dim=1).norm(dim=-1).sum(-1)
+        place = frac * span
+      elif frac is not None:
         span = (goal_term.waypoints[:, -1, :2] - spawn_xy).norm(dim=-1)
         place = frac * span
-    if placed:
+    if placed and fault_path is not None:
+      got = route_progress(pos[:, :2], fault_path[:, 0], fault_path[:, 1:])
+      fault.fire_now((got >= place) & started)
+    elif placed:
       got = route_progress(pos[:, :2], spawn_xy, goal_term.waypoints[..., :2])
       fault.fire_now((got >= place) & started)
     if cfg.terrain == "cliff":
@@ -1041,6 +1096,7 @@ def run(cfg: RunMppiConfig) -> dict:
       alt_params = torch.where(alt_told[:, None, None], fault.params, nominal)
       alt_inputs = inputs | {"fault": encode_fault(alt_params)}
     route = None
+    context: dict | None = None
     if goal_term.waypoints.shape[1] > 1:
       # The waypoint after the current one (itself at the last), so plans
       # are scored on the remaining route, corner then goal.
@@ -1257,12 +1313,19 @@ def run(cfg: RunMppiConfig) -> dict:
       elif cfg.live_map == "model":
         model_in = (critic_inputs or inputs)["map"]
         live.set_cells(*_model_tiles(model_in[:1], pos[:1], yaw[:1]))
+      elif cfg.live_map == "student" and context is not None:
+        layers = cast(torch.Tensor, context["distill_layers"])[:1]
+        ground = (layers[0, 1] > 0.5) & (layers[0, 2] < 0.5)
+        floor = float(plan_h[0][ground].nanmedian().nan_to_num(0.0))
+        live.set_cells(*_student_tiles(layers, pos[:1], yaw[:1], floor))
       live_t0.append(t)
       rate = sum(t - x < 2.0 - 1e-9 for x in live_t0) / min(2.0, max(t, 0.1))
       ms = f"{rt_ms[-1]:4.0f} ms" if rt_ms else "-"
       arm = f"ours (risk w{cfg.risk.weight:g})" if cfg.risk_critic else "nominal MPPI"
       if cfg.risk_critic and cfg.risk.faults == ("healthy",):
         arm = f"nominal + learned healthy model (w{cfg.risk.weight:g})"
+      elif cfg.distilled_critic:
+        arm += ", distilled student"
       elif cfg.risk_critic:
         arm += f", top {cfg.risk.top_m}" if cfg.risk.top_m else ", full critic"
       if any(cfg.nav2.noise_corr):

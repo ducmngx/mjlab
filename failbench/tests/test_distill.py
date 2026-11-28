@@ -2,6 +2,7 @@
 new entities, the student's structure, the critic built on it, the teacher's
 labels and their recording."""
 
+import math
 from typing import Any
 
 import numpy as np
@@ -21,6 +22,7 @@ from failbench.mppi.risk_critic import (
   RiskCriticCfg,
   imagined_faults,
 )
+from failbench.scripts.run_mppi import _TILE_RGBA, _student_tiles
 from failbench.severity import (
   DROP_SEVERITY,
   ENERGY_SCALE,
@@ -280,3 +282,26 @@ def test_a_student_matching_the_teacher_has_no_loss_and_ranks_perfectly():
   total, _ = distill_loss(flipped, label, stock, prior, DistillLossCfg())
   assert total > 0.1
   assert (ranking_metrics(flipped, label, stock, prior, 1.0, 0.3)["spearman"] < 0).all()
+
+
+def test_the_live_student_map_shows_known_cells_at_their_terrain_with_hits_by_severity():
+  layers = torch.zeros(1, NUM_LAYERS, 5, 5)
+  layers[0, 1] = 1.0  # All known ...
+  layers[0, 1, 0, 0] = 0.0  # ... but one corner.
+  layers[0, 0, 2, 4] = 0.3  # A step 0.3 m up, ahead of the robot.
+  layers[0, 2, 2, 4] = 1.0
+  layers[0, 3, 2, 4] = 25.0 / SEVERITY_NORM  # Glass on it.
+  pos, yaw = torch.tensor([[1.0, 2.0, 0.4]]), torch.tensor([math.pi / 2])
+  world, colours, _ = _student_tiles(layers, pos, yaw, floor=-0.3)
+  assert len(world) == 24  # Every known cell, no unknown one.
+  glass = np.flatnonzero((colours == np.array(_TILE_RGBA[25.0])).all(1))
+  assert len(glass) == 1
+  # Two cells ahead (+x in the robot frame) is +y in the world at yaw 90 deg,
+  # on the floor 0.3 m below the trunk plus the 0.3 m step.
+  np.testing.assert_allclose(
+    world[glass[0]], [1.0, 2.0 + 2 * 0.05, 0.4 + 0.01], atol=1e-5
+  )
+  # The other cells are terrain tiles, not severity colours.
+  assert not any(
+    (colours == np.array(c)).all(1).any() for c in (_TILE_RGBA[4.0], _TILE_RGBA[50.0])
+  )
