@@ -225,16 +225,6 @@ label(
   w="bold",
 )
 framed(10, 226, 140, 136, (-0.9, 2.6, -1.6, 1.8))
-label(
-  10,
-  210,
-  "a recorded planner decision: candidates by teacher\ncost (green low, red "
-  "high), a few imagined throws (grey)",
-  fs=5.4,
-  c=T3,
-  linespacing=1.15,
-  ha="left",
-)
 
 arrow((154, 294), (174, 294))
 rbox(176, 264, 74, 60, fc=FAIL, ec=FAIL_E, lw=0.8, r=5, z=2)
@@ -284,9 +274,6 @@ label(
   c=T3,
   ha="left",
 )
-label(374, 288, "walls removed: the", fs=6.1, c=T3, ha="left")
-label(374, 278, "planner keeps its own", fs=6.1, c=T3, ha="left")
-label(374, 268, "wall cost", fs=6.1, c=T3, ha="left")
 
 # ===== (b) The student ==============================================================
 ax.plot([10, 476], [196, 196], color="#dddddd", lw=0.6, zorder=1)
@@ -338,7 +325,6 @@ framed(
   IX + 4, YO - 18, 62, 34, (-0.8, 3.2, -1.4, 1.6), fan=False, throws=False, boxes=True
 )
 arrow((IX + 72, YO), (TX - 3, YO))
-label(IX + 106, YO + 7, "box per object", fs=5.4, c=T3)
 ox1 = tokens(TX, YO, [OBJ_C] * 5, OBJ_E)
 label(
   (TX + ox1) / 2,
@@ -346,14 +332,6 @@ label(
   "objects" if SITE else f"objects ({len(IN_VIEW)})",
   fs=6.3,
   c=OBJ_E,
-)
-label(
-  (TX + ox1) / 2,
-  YO - 14,
-  "position, size, heading,\ndistance, severity",
-  fs=5.0,
-  c=T3,
-  linespacing=1.1,
 )
 
 label(IX, YP + 20, "planner's candidates", fs=6.6, c=T1, ha="left")
@@ -363,7 +341,6 @@ qx1 = tokens(TX, YP, [QRY] * 5, QRY_E)
 label(
   (TX + qx1) / 2, YP + 12, "candidates" if SITE else "candidates (600)", fs=6.3, c=QRY_E
 )
-label((TX + qx1) / 2, YP - 12, "commands + path", fs=5.0, c=T3)
 
 DX0, DX1, DY0, DY1 = 216, 300, 14, 172
 rbox(DX0, DY0, DX1 - DX0, DY1 - DY0, fc=DEC, ec=DEC_E, lw=0.9, r=6, z=2)
@@ -411,8 +388,8 @@ xs = np.arange(len(names))
 ba.bar(xs, stu, color=OUT_E, alpha=0.75, width=0.65, label="student")
 ba.scatter(xs, tea, s=6, color=FAIL_D, zorder=3, label="teacher (label)")
 ba.set_xticks(xs)
-short = [n.replace("_joint", "").replace("_", "\n").replace(":", "\n") for n in names]
-ba.set_xticklabels(short, fontsize=3.6, linespacing=0.95)
+ba.set_xticklabels([])
+ba.set_xlabel("failures", fontsize=5.6, color=T3, labelpad=2)
 ba.tick_params(axis="y", labelsize=4.6, length=1.5, pad=1)
 ba.tick_params(axis="x", length=0, pad=1)
 if SITE:
@@ -431,20 +408,9 @@ ba.legend(
   borderpad=0,
   columnspacing=1,
 )
-label(
-  OX0 + OW / 2,
-  OY0 - 14,
-  "+ P(touch) per failure; cost = damage weighted by\n"
-  "the failure prior, added to the planner's cost",
-  fs=5.2,
-  c=T3,
-  linespacing=1.15,
-)
 
 arrow((366, 246), (446, OY0 + OH + 2), c=FAIL_E, lw=0.8, ls=(0, (3, 2)), rad=-0.2)
-label(318, 168, "trained to match the labels:", fs=6.0, c=FAIL_E, ha="left")
-label(318, 158, "damage, P(touch), and MPPI's", fs=5.5, c=T3, ha="left")
-label(318, 149, "softmin ranking of candidates", fs=5.5, c=T3, ha="left")
+label(318, 160, "trained on the labels", fs=6.4, c=FAIL_E, ha="left")
 
 for ext in ("pdf", "png"):
   fig.savefig(OUT / f"{NAME}.{ext}", pad_inches=0.0)
