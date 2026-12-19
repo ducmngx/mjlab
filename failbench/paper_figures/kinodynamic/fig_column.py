@@ -2,7 +2,7 @@
 decoder, per-step outputs to its right.
 
   uv run python failbench/paper_figures/kinodynamic/fig_column.py [out_dir]
-Reads assets/ (sample983.npz, robot_RR.png, robot_top.png); writes
+Reads assets/ (sample_home.npz, robot_FR.png, robot_top.png); writes
 fig_kinodynamic_col.pdf/png to out_dir (default: ./out next to this file).
 """
 
@@ -14,7 +14,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import LightSource, LinearSegmentedColormap, to_rgb
+from matplotlib.colors import LinearSegmentedColormap, to_rgb
 from matplotlib.patches import (
   Circle,
   Ellipse,
@@ -28,7 +28,7 @@ from scipy.ndimage import rotate
 HERE = Path(__file__).parent / "assets"
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "out"
 OUT.mkdir(parents=True, exist_ok=True)
-S = np.load(HERE / "sample983.npz")
+S = np.load(HERE / "sample_home.npz")
 TOP = plt.imread(HERE / "robot_top.png")
 
 T1, T2, T3 = "#111111", "#333333", "#777777"
@@ -42,9 +42,6 @@ OUT_E, OUT_D = "#3d7cc9", "#1c4a86"
 RED = "#d0342c"
 DIV = LinearSegmentedColormap.from_list(
   "div", ["#2f6db5", "#9cc3ea", "#f7f7f5", "#f2b27e", "#d0612a"]
-)
-RAMP = LinearSegmentedColormap.from_list(
-  "h", ["#8a7656", "#a8916c", "#c2b08f", "#dacdb5", "#efe9dd"]
 )
 
 plt.rcParams.update(
@@ -118,18 +115,6 @@ def image(arr, x0, y0, w, h, z=3, r=2.5, **kw):
   art.set_clip_path(clip)
 
 
-def shaded(hmap):
-  t = np.clip((hmap + 0.4) / 0.95, 0, 1)
-  return LightSource(azdeg=315, altdeg=45).shade(
-    t, cmap=RAMP, blend_mode="soft", vert_exag=1.5
-  )[..., :3]
-
-
-def marker(x, y, s=1.0, z=8):
-  pts = np.array([[4.6, 0], [-2.8, 3.0], [-1.3, 0], [-2.8, -3.0]]) * s
-  ax.add_patch(Polygon(pts + (x, y), fc=RED, ec="white", lw=0.4, zorder=z))
-
-
 def go2(x, y, yaw_deg=0.0, length=30, alpha=1.0, z=6, tint=None):
   pre = TOP.copy()
   pre[..., :3] *= pre[..., 3:]
@@ -161,23 +146,11 @@ CX = (6, 82)  # Context column.
 FXc = 120  # Failure column centre.
 PX = (154, 224)  # Plan column.
 
-# --- Context: terrain + state history -> encoder -> memory ------------------------
+# --- Context: state history -> encoder -> memory ----------------------------------
 label(CX[0], CAP, "robot state", fs=7, c=T1, ha="left")
-# Terrain | proprioception history | policy latent, side by side.
-mw = 31
-image(
-  shaded(S["map"]),
-  CX[0],
-  IMG0,
-  mw,
-  IMG1 - IMG0,
-  origin="lower",
-  interpolation="nearest",
-)
-marker(CX[0] + mw / 2, (IMG0 + IMG1) / 2, s=0.55)
-label(CX[0] + mw / 2, IMG0 - 5, "terrain", fs=5.6, c=T3)
-hist = S["history"]  # [20, 52]: state (33), command (3), latent (16).
-px0, pw = CX[0] + mw + 3, 30
+hist = S["history"]  # [20, 36]: state (33) + command (3), the last 2 s.
+pw = 46
+px0 = (CX[0] + CX[1]) / 2 - pw / 2
 for k in (2, 1):  # Past frames: the history window behind the current state.
   rbox(
     px0 + 2.2 * k,
@@ -215,25 +188,7 @@ ax.plot(
   ls=(0, (1.2, 1.0)),
   zorder=4,
 )
-label(px0 + pw / 2 + 8, IMG0 - 5, "state, history", fs=5.6, c=T3)
-# Policy latent z: a column of cells.
-lat = S["latent"]
-lx0, lw_ = px0 + pw + 7, 6
-LAT = LinearSegmentedColormap.from_list("lat", ["#f3f0fa", "#b9aee0", "#6f5bb0"])
-lz = np.argsort(np.argsort(lat)) / (len(lat) - 1)  # Rank: shows every cell.
-image(
-  lz[::-1, None],
-  lx0,
-  IMG0,
-  lw_,
-  IMG1 - IMG0,
-  cmap=LAT,
-  vmin=0,
-  vmax=1,
-  interpolation="nearest",
-  r=1.5,
-)
-label(lx0 + lw_ + 3.5, (IMG0 + IMG1) / 2, "internal", fs=5.6, c=T3, rotation=90)
+label(px0 + pw / 2, IMG0 - 5, "state history (2 s)", fs=5.6, c=T3)
 ccx = (CX[0] + CX[1]) / 2
 ey0, ey1 = 128, 149
 ax.add_patch(
@@ -254,7 +209,7 @@ label(ccx + 24, TOKY, "$c_\\tau$", fs=7, c=MEM_E, ha="left")
 
 # --- Failure: robot with the failed leg in red -> joint tokens --------------------
 label(FXc - 22, CAP, "failure  $f$", fs=7, c=T1, ha="left")
-rob = plt.imread(HERE / "robot_RR.png")
+rob = plt.imread(HERE / "robot_FR.png")
 rh = 46
 rw = rh * rob.shape[1] / rob.shape[0]
 ax.imshow(
@@ -268,7 +223,11 @@ tokens(FXc, TOKY, [FAIL, FAIL, FAIL_D, FAIL, FAIL], FAIL_E)
 
 # --- Plan: commanded path x̂ with commands u along it -> queries -------------------
 label(PX[0], CAP, "plan", fs=7, c=T1, ha="left")
-cs, cp = S["cmd_seq"], S["cmd_path"]
+cs, cp = S["cmd_seq"], S["cmd_path"].copy()
+# Turn the plan so its start-to-end chord runs left to right (the drawing's frame).
+_a = np.arctan2(cp[-1, 1] - cp[0, 1], cp[-1, 0] - cp[0, 0])
+_c, _s = np.cos(_a), np.sin(_a)
+cp[:, :2] = (cp[:, :2] - cp[0, :2]) @ np.array([[_c, -_s], [_s, _c]])
 H = len(cp)
 sc = (PX[1] - PX[0] - 26) / np.ptp(cp[:, 0])
 ox = PX[0] + 16

@@ -1,7 +1,7 @@
 """Failure-Conditioned Kinodynamic Model: full-width paper figure (one real sample).
 
   uv run python failbench/paper_figures/kinodynamic/fig_full.py [out_dir]
-Reads assets/ (sample983.npz, robot_RR.png, robot_top.png); writes
+Reads assets/ (sample_home.npz, robot_FR.png, robot_top.png); writes
 fig_kinodynamic.pdf/png to out_dir (default: ./out next to this file).
 """
 
@@ -13,7 +13,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import LightSource, LinearSegmentedColormap, to_rgb
+from matplotlib.colors import LinearSegmentedColormap, to_rgb
 from matplotlib.patches import (
   Circle,
   Ellipse,
@@ -27,7 +27,7 @@ from scipy.ndimage import rotate
 HERE = Path(__file__).parent / "assets"
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "out"
 OUT.mkdir(parents=True, exist_ok=True)
-S = np.load(HERE / "sample983.npz")
+S = np.load(HERE / "sample_home.npz")
 
 T1, T2, T3 = "#111111", "#333333", "#777777"
 ARROW = "#444444"
@@ -40,9 +40,6 @@ OUTC, OUT_E, OUT_D = "#d4e4f8", "#3d7cc9", "#1c4a86"
 RED = "#d0342c"
 DIV = LinearSegmentedColormap.from_list(
   "div", ["#2f6db5", "#9cc3ea", "#f7f7f5", "#f2b27e", "#d0612a"]
-)
-RAMP = LinearSegmentedColormap.from_list(
-  "h", ["#8a7656", "#a8916c", "#c2b08f", "#dacdb5", "#efe9dd"]
 )
 
 plt.rcParams.update(
@@ -116,18 +113,6 @@ def image(arr, x0, y0, w, h, z=3, **kw):
   return art
 
 
-def shaded(hmap):
-  t = np.clip((hmap + 0.4) / 0.95, 0, 1)
-  return LightSource(azdeg=315, altdeg=45).shade(
-    t, cmap=RAMP, blend_mode="soft", vert_exag=1.5
-  )[..., :3]
-
-
-def marker(x, y, s=1.0, z=8):
-  pts = np.array([[4.6, 0], [-2.8, 3.0], [-1.3, 0], [-2.8, -3.0]]) * s
-  ax.add_patch(Polygon(pts + (x, y), fc=RED, ec="white", lw=0.5, zorder=z))
-
-
 def caption(x, y, s):
   label(x, y, s, fs=7, c=T1, ha="left")
 
@@ -136,25 +121,22 @@ def caption(x, y, s):
 YC, YF, YP = 166, 96, 34
 IX = 10
 
-# --- Context: terrain map + state history -> encoder -> memory ---------------------
+# --- Context: state history -> encoder -> memory -----------------------------------
 caption(IX, 205, "context  $c_\\tau$")
-image(shaded(S["map"]), IX, YC - 26, 52, 52, origin="lower", interpolation="nearest")
-marker(IX + 26, YC, s=0.8)
-hist = S["history"]
+hist = S["history"]  # [20, 36]: state (33) + command (3), the last 2 s.
 z = (hist - hist.mean(0)) / (hist.std(0) + 1e-3)
 image(
   z.T[::-1],
-  IX + 58,
+  IX + 14,
   YC - 26,
-  40,
+  72,
   52,
   cmap=DIV,
   vmin=-2.2,
   vmax=2.2,
   interpolation="nearest",
 )
-label(IX + 26, YC - 33, "terrain", fs=6.3, c=T3)
-label(IX + 78, YC - 33, "state history", fs=6.3, c=T3)
+label(IX + 50, YC - 33, "state history (2 s)", fs=6.3, c=T3)
 EX0, EX1 = 122, 150
 ax.add_patch(
   Polygon(
@@ -175,7 +157,7 @@ label((TX + tx1) / 2, YC + 12, "memory", fs=6.3, c=MEM_E)
 
 # --- Failure: robot with the failed leg in red -> joint tokens ---------------------
 caption(IX, YF + 21, "failure  $f$")
-rob = plt.imread(HERE / "robot_RR.png")
+rob = plt.imread(HERE / "robot_FR.png")
 rh = 44
 rw = rh * rob.shape[1] / rob.shape[0]
 ax.imshow(
@@ -216,7 +198,11 @@ def go2(x, y, yaw_deg=0.0, length=36, alpha=1.0, z=6, tint=None):
 
 # --- Plan: the commanded path x̂ with the commands u along it -> step queries -----
 caption(IX, YP + 30, "plan")
-cs, cp = S["cmd_seq"], S["cmd_path"]
+cs, cp = S["cmd_seq"], S["cmd_path"].copy()
+# Turn the plan so its start-to-end chord runs left to right (the drawing's frame).
+_a = np.arctan2(cp[-1, 1] - cp[0, 1], cp[-1, 0] - cp[0, 0])
+_c, _s = np.cos(_a), np.sin(_a)
+cp[:, :2] = (cp[:, :2] - cp[0, :2]) @ np.array([[_c, -_s], [_s, _c]])
 H = len(cp)
 sc = 72 / np.ptp(cp[:, 0])
 ox = IX + 18
