@@ -11,9 +11,12 @@ Run from the repo root:
 uv run python failbench/paper_figures/student/fig_student.py
 ```
 
-Output: `failbench/paper_figures/student/out/fig_student.pdf/png` (4.86 in wide).
-The paper copy lives in `fim-nav/paper/fig_student.*`, the site copy in
-`fim-nav/docs/static/images/student.png`.
+Output: `failbench/paper_figures/student/out/fig_student.pdf/png` (4.86 in wide),
+copied to `fim-nav/paper/fig_student.*`.
+
+`--site` writes `fig_student_site.pdf/png`, the project page's copy
+(`fim-nav/docs/static/images/student.png`): the same figure with words in place of
+counts and timings and no damage-axis values, since the page stays abstract.
 
 ## Assets (`assets/`)
 

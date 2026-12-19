@@ -30,7 +30,11 @@ from matplotlib.patches import (
 from scipy.ndimage import rotate
 
 HERE = Path(__file__).parent / "assets"
-OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "out"
+# --site: the project page's copy, with words in place of counts and timings.
+SITE = "--site" in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "--site"]
+OUT = Path(ARGS[0]) if ARGS else Path(__file__).parent / "out"
+NAME = "fig_student_site" if SITE else "fig_student"
 OUT.mkdir(parents=True, exist_ok=True)
 S = np.load(HERE / "decision.npz")
 OBJ = json.loads(str(S["objects"]))
@@ -238,7 +242,9 @@ label(213, 306, "Teacher", fs=7.5, c=T1, w="bold")
 label(
   213,
   286,
-  "imagines each of\n8 failures for each\nof 600 candidates",
+  "imagines each\nfailure for each\ncandidate"
+  if SITE
+  else "imagines each of\n8 failures for each\nof 600 candidates",
   fs=6.0,
   c=T2,
   linespacing=1.15,
@@ -260,10 +266,24 @@ la.imshow(
 )
 rbox(290, 238, 72, 112, fc="none", ec="#a0a0a0", lw=0.6, r=1, z=20)
 label(326, 358, "damage labels", fs=7, c=T1)
-label(326, 228, "8 failures", fs=6.0, c=T3)
-label(282, 294, "600 candidates", fs=5.8, c=T3, rotation=90)
-label(374, 322, "x 85,835 decisions", fs=6.6, c=T1, ha="left")
-label(374, 311, "in 991 random homes", fs=6.1, c=T3, ha="left")
+label(326, 228, "failures" if SITE else "8 failures", fs=6.0, c=T3)
+label(282, 294, "candidates" if SITE else "600 candidates", fs=5.8, c=T3, rotation=90)
+label(
+  374,
+  322,
+  "x many decisions" if SITE else "x 85,835 decisions",
+  fs=6.6,
+  c=T1,
+  ha="left",
+)
+label(
+  374,
+  311,
+  "in random homes" if SITE else "in 991 random homes",
+  fs=6.1,
+  c=T3,
+  ha="left",
+)
 label(374, 288, "walls removed: the", fs=6.1, c=T3, ha="left")
 label(374, 278, "planner keeps its own", fs=6.1, c=T3, ha="left")
 label(374, 268, "wall cost", fs=6.1, c=T3, ha="left")
@@ -273,7 +293,9 @@ ax.plot([10, 476], [196, 196], color="#dddddd", lw=0.6, zorder=1)
 label(
   10,
   184,
-  "(b)  The student: no imagining at run time (4 ms vs the teacher's 22 to 25 ms)",
+  "(b)  The student: no imagining at run time"
+  if SITE
+  else "(b)  The student: no imagining at run time (4 ms vs the teacher's 22 to 25 ms)",
   fs=7.5,
   c=T1,
   ha="left",
@@ -305,6 +327,7 @@ ax.add_patch(
   )
 )
 label((EX0 + EX1) / 2, YC, "frozen", fs=5.2, c=T2, rotation=90)
+label((EX1 + TX) / 2, YC + 11, "teacher's\nencoder", fs=5.0, c=T3, linespacing=1.0)
 arrow((IX + 58, YC), (EX0, YC))
 arrow((EX1, YC), (TX - 3, YC))
 cx1 = tokens(TX, YC, [MEM], MEM_E)
@@ -317,7 +340,13 @@ framed(
 arrow((IX + 72, YO), (TX - 3, YO))
 label(IX + 106, YO + 7, "box per object", fs=5.4, c=T3)
 ox1 = tokens(TX, YO, [OBJ_C] * 5, OBJ_E)
-label((TX + ox1) / 2, YO + 12, f"objects ({len(IN_VIEW)})", fs=6.3, c=OBJ_E)
+label(
+  (TX + ox1) / 2,
+  YO + 12,
+  "objects" if SITE else f"objects ({len(IN_VIEW)})",
+  fs=6.3,
+  c=OBJ_E,
+)
 label(
   (TX + ox1) / 2,
   YO - 14,
@@ -331,20 +360,28 @@ label(IX, YP + 20, "planner's candidates", fs=6.6, c=T1, ha="left")
 framed(IX + 4, YP - 18, 62, 34, (-0.3, 2.0, -0.85, 1.0), throws=False)
 arrow((IX + 72, YP), (TX - 3, YP))
 qx1 = tokens(TX, YP, [QRY] * 5, QRY_E)
-label((TX + qx1) / 2, YP + 12, "candidates (600)", fs=6.3, c=QRY_E)
+label(
+  (TX + qx1) / 2, YP + 12, "candidates" if SITE else "candidates (600)", fs=6.3, c=QRY_E
+)
 label((TX + qx1) / 2, YP - 12, "commands + path", fs=5.0, c=T3)
 
 DX0, DX1, DY0, DY1 = 216, 300, 14, 172
 rbox(DX0, DY0, DX1 - DX0, DY1 - DY0, fc=DEC, ec=DEC_E, lw=0.9, r=6, z=2)
 rbox(DX0 + 6, 88, DX1 - DX0 - 12, 78, fc="white", ec=DEC_E, lw=0.6, r=4, z=3)
 label((DX0 + DX1) / 2, 138, "self-attention", fs=7, c=T1, w="bold")
-label((DX0 + DX1) / 2, 122, "context + objects (x2)", fs=5.2, c=T3)
+label(
+  (DX0 + DX1) / 2,
+  122,
+  "context + objects" if SITE else "context + objects (x2)",
+  fs=5.2,
+  c=T3,
+)
 rbox(DX0 + 6, 20, DX1 - DX0 - 12, 52, fc="white", ec=DEC_E, lw=0.6, r=4, z=3)
 label((DX0 + DX1) / 2, 54, "cross-attention", fs=7, c=T1, w="bold")
 label(
   (DX0 + DX1) / 2,
   38,
-  "each candidate to\nthe scene (x2)",
+  "each candidate to\nthe scene" if SITE else "each candidate to\nthe scene (x2)",
   fs=5.6,
   c=T3,
   linespacing=1.1,
@@ -378,6 +415,8 @@ short = [n.replace("_joint", "").replace("_", "\n").replace(":", "\n") for n in 
 ba.set_xticklabels(short, fontsize=3.6, linespacing=0.95)
 ba.tick_params(axis="y", labelsize=4.6, length=1.5, pad=1)
 ba.tick_params(axis="x", length=0, pad=1)
+if SITE:
+  ba.set_yticklabels([])
 for sp in ("top", "right"):
   ba.spines[sp].set_visible(False)
 for sp in ("left", "bottom"):
@@ -408,5 +447,5 @@ label(318, 158, "damage, P(touch), and MPPI's", fs=5.5, c=T3, ha="left")
 label(318, 149, "softmin ranking of candidates", fs=5.5, c=T3, ha="left")
 
 for ext in ("pdf", "png"):
-  fig.savefig(OUT / f"fig_student.{ext}", pad_inches=0.0)
+  fig.savefig(OUT / f"{NAME}.{ext}", pad_inches=0.0)
 print("saved", OUT)
