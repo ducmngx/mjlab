@@ -325,7 +325,23 @@ framed(
   IX + 4, YO - 18, 62, 34, (-0.8, 3.2, -1.4, 1.6), fan=False, throws=False, boxes=True
 )
 arrow((IX + 72, YO), (TX - 3, YO))
-ox1 = tokens(TX, YO, [OBJ_C] * 5, OBJ_E)
+# Object tokens tinted by class as in the scene (classes stay unnamed): a mix
+# of the classes in view, alternating so the variety shows.
+_by = {}
+for o in OBJ:
+  if o["id"] in IN_VIEW and o["class"] in CLASS:
+    _by.setdefault(o["class"], []).append(o)
+_order = sorted(_by, key=lambda c: -len(_by[c]))
+SEEN = [_order[k % len(_order)] for k in range(5)]
+
+
+def tint(c):
+  return tuple(0.35 * v + 0.65 for v in to_rgb(CLASS[c]))
+
+
+ox1 = TX
+for k, c in enumerate(SEEN):
+  ox1 = tokens(TX + k * 11, YO, [tint(c)], CLASS[c])
 label(
   (TX + ox1) / 2,
   YO + 12,
