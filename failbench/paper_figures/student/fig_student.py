@@ -10,6 +10,9 @@ candidates coloured by the teacher's cost, a few candidates' imagined throws) ->
 teacher's damage per candidate and failure (entities only). (b) The student: context,
 object and candidate tokens -> attention -> damage and P(touch) per failure; the bars
 are the student's and the dots the teacher's for one candidate of this decision.
+The prior-weighted damage cost then joins the MPPI planner's critics; the bold
+path is the softmin-weighted average under the student's cost, and replanning
+draws the next candidates.
 """
 
 import json
@@ -169,7 +172,7 @@ def footprint(o, pad=0.0):
   return p @ np.array([[c, s], [-s, c]]) + [cx, cy]
 
 
-def scene(a, view, fan=True, throws=True, boxes=False):
+def scene(a, view, fan=True, throws=True, boxes=False, cost_key="cost_ent"):
   """The recorded decision on inset ``a``: objects (in view solid, others faint),
   the scan, the candidate fan coloured by the teacher's cost rank (green cheapest),
   a few candidates' imagined throws (grey) and, if ``boxes``, the student's boxes."""
@@ -193,7 +196,7 @@ def scene(a, view, fan=True, throws=True, boxes=False):
         )
       )
   if fan:
-    cost = S["cost_ent"]
+    cost = S[cost_key]
     rank = np.empty(len(cost))
     rank[np.argsort(cost)] = np.linspace(0, 1, len(cost))
     for j in np.argsort(cost)[::-1][::4]:  # dearest first: the cheap ones on top
@@ -383,8 +386,8 @@ arrow(((DX0 + DX1) / 2, 88), ((DX0 + DX1) / 2, 72), c=DEC_E)
 for y, x1 in ((YC, cx1), (YO, ox1), (YP, qx1)):
   arrow((x1 + 2, y), (DX0 + 6, y))
 
-OX0, OY0, OW, OH = 318, 34, 158, 106
-arrow((DX1 - 6, 46), (OX0, 70))
+OX0, OY0, OW, OH = 318, 102, 158, 76
+arrow((DX1 - 6, 46), (OX0, OY0 + 24))
 rbox(OX0, OY0, OW, OH, fc="white", ec="#9a9a9a", lw=0.7, r=4, z=1.5)
 label(
   OX0 + 6, OY0 + OH - 9, "per candidate: damage per failure", fs=6.4, c=T1, ha="left"
@@ -395,14 +398,15 @@ names = [str(n) for n in S["names"]]
 ba = fig.add_axes(
   (
     (OX0 + 16) / (FW * 100),
-    (OY0 + 20) / (FH * 100),
+    (OY0 + 17) / (FH * 100),
     (OW - 22) / (FW * 100),
-    (OH - 50) / (FH * 100),
+    (OH - 42) / (FH * 100),
   )
 )
 xs = np.arange(len(names))
 ba.bar(xs, stu, color=OUT_E, alpha=0.75, width=0.65, label="student")
 ba.scatter(xs, tea, s=6, color=FAIL_D, zorder=3, label="teacher (label)")
+ba.set_ylim(0, 1.12 * max(stu.max(), tea.max()))
 ba.set_xticks(xs)
 ba.set_xticklabels([])
 ba.set_xlabel("failures", fontsize=5.6, color=T3, labelpad=2)
@@ -426,7 +430,52 @@ ba.legend(
 )
 
 arrow((366, 246), (446, OY0 + OH + 2), c=FAIL_E, lw=0.8, ls=(0, (3, 2)), rad=-0.2)
-label(318, 160, "trained on the labels", fs=6.4, c=FAIL_E, ha="left")
+label(
+  428,
+  214,
+  "trained on the labels",
+  fs=6.4,
+  c=FAIL_E,
+  bbox={"fc": "white", "ec": "none", "pad": 1.0},
+)
+
+# ----- the cost, and its use inside the MPPI planner -------------------------------
+MX = OX0 + OW / 2
+arrow((MX, OY0), (MX, 93))
+rbox(OX0 + 22, 79, OW - 44, 14, fc="#fbeee6", ec=FAIL_E, lw=0.7, r=7, z=3)
+label(MX, 86, r"damage cost $= \Sigma_f\; p(f)\, d_f$", fs=6.0, c=T1)
+arrow((MX, 79), (MX, 70))
+PX0, PY0, PW, PH = OX0, 10, OW, 60
+rbox(PX0, PY0, PW, PH, fc="#eef6f0", ec=QRY_E, lw=0.8, r=4, z=1.5)
+framed(
+  PX0 + 4,
+  PY0 + 4,
+  66,
+  PH - 8,
+  (-0.3, 2.0, -0.85, 1.0),
+  throws=False,
+  cost_key="cost_student",
+)
+pa = fig.axes[-1]
+mean = np.einsum("c,ctk->tk", S["w_student"], S["paths"])
+pa.plot(*mean.T, color="#111111", lw=1.1, zorder=9, solid_capstyle="round")
+TXT = PX0 + 76
+label(TXT, PY0 + PH - 11, "MPPI planner", fs=7, c=T1, w="bold", ha="left")
+label(
+  TXT,
+  PY0 + PH - 34,
+  "adds the damage cost\nto its own critics and\naverages the samples,\nlow cost weighted most",
+  fs=5.0,
+  c=T3,
+  ha="left",
+  linespacing=1.15,
+)
+label(TXT, PY0 + 7, "bold: the plan it runs", fs=5.0, c=T1, ha="left")
+# Replanning closes the loop: the planner draws the next candidates.
+ax.plot([PX0, 41, 41], [5, 5, 5], color=QRY_E, lw=0.7, ls=(0, (3, 2)), zorder=4)
+ax.plot([PX0, PX0], [5, PY0], color=QRY_E, lw=0.7, ls=(0, (3, 2)), zorder=4)
+arrow((41, 5), (41, YP - 18), c=QRY_E, lw=0.7, ls=(0, (3, 2)))
+label(130, 11, "replan: next candidates", fs=5.2, c=QRY_E)
 
 for ext in ("pdf", "png"):
   fig.savefig(OUT / f"{NAME}.{ext}", pad_inches=0.0)

@@ -3,7 +3,8 @@
 How the student critic is made: (a) the labels, the teacher's imagined damage
 recorded on planner decisions; (b) the student, which reads a context token, the
 objects in view and the candidate commands and predicts damage per failure
-without imagining at run time.
+without imagining at run time. The prior-weighted damage cost goes into the
+MPPI planner as one more critic, and each replan feeds it new candidates.
 
 Run from the repo root:
 
