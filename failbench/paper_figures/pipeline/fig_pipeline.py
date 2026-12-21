@@ -433,7 +433,6 @@ L, R = X[3] + 6, X[3] + W[3] - 6
 TX0, TX1, TY0, TY1 = L, L + 128, 108, 180
 rbox(TX0, TY0, TX1 - TX0, TY1 - TY0, fc="white", ec="#a9a9a9", lw=0.6, r=3, z=1.5)
 label(TX0 + 4, TY1 - 6.5, "teacher", fs=5.8, c=T1, w="bold", ha="left")
-label(TX0 + 35, TY1 - 6.5, "model 2 imagines every failure", fs=4.6, c=T3, ha="left")
 snowflake(TX1 - 1, TY1 - 1, r=2.6)
 teacher_map(TX0 + 3, TY0 + 3, TX1 - TX0 - 6, TY1 - TY0 - 16, (-0.45, 4.02, -1.1, 0.95))
 # Damage labels: candidates (rows) x failures (columns).
