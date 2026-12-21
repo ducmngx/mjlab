@@ -488,7 +488,6 @@ for y, name in rows:
     snowflake(ex0 + 16, y + 6, r=2.2)
     arrow((ex0 + 16, y), (ex0 + 23, y), lw=0.45, ms=3)
     x1 = tokens(ex0 + 24, y, MEM, MEM_E, 1)
-    label(ex0 + 8, y - 9.5, "from model 2", fs=4.2, c=T3)
   elif name == "objects":
     cls = ("person", "glass", "box", "person")
     x1 = tokens(
