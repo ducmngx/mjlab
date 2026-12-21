@@ -74,7 +74,7 @@ plt.rcParams.update(
     "mathtext.bf": "Arial:bold",
   }
 )
-FW, FH = 4.86, 3.9
+FW, FH = 4.86, 4.2
 fig = plt.figure(figsize=(FW, FH))
 ax = fig.add_axes((0, 0, 1, 1))
 ax.set_xlim(0, FW * 100)
@@ -220,21 +220,21 @@ def framed(x0, y0, w, h, view, **kw):
 # ===== (a) Labels from the teacher's imagination ===================================
 label(
   10,
-  378,
+  408,
   "(a)  Labels: the teacher's imagination, recorded",
   fs=7.5,
   c=T1,
   ha="left",
   w="bold",
 )
-framed(10, 226, 140, 136, (-0.9, 2.6, -1.6, 1.8))
+framed(10, 256, 140, 136, (-0.9, 2.6, -1.6, 1.8))
 
-arrow((154, 294), (174, 294))
-rbox(176, 264, 74, 60, fc=FAIL, ec=FAIL_E, lw=0.8, r=5, z=2)
-label(213, 306, "Teacher", fs=7.5, c=T1, w="bold")
+arrow((154, 324), (174, 324))
+rbox(176, 294, 74, 60, fc=FAIL, ec=FAIL_E, lw=0.8, r=5, z=2)
+label(213, 336, "Teacher", fs=7.5, c=T1, w="bold")
 label(
   213,
-  286,
+  316,
   "imagines each\nfailure for each\ncandidate"
   if SITE
   else "imagines each of\n8 failures for each\nof 600 candidates",
@@ -242,12 +242,12 @@ label(
   c=T2,
   linespacing=1.15,
 )
-arrow((250, 294), (272, 294))
+arrow((250, 324), (272, 324))
 
 pf = S["per_fault_ent"]
 order = np.argsort(S["cost_ent"])[::-1]
 rows = order[np.linspace(0, len(order) - 1, 48).round().astype(int)]
-la = inset(290, 238, 72, 112)
+la = inset(290, 268, 72, 112)
 la.set_aspect("auto")
 la.imshow(
   np.log1p(pf[rows]),
@@ -257,13 +257,13 @@ la.imshow(
   aspect="auto",
   interpolation="nearest",
 )
-rbox(290, 238, 72, 112, fc="none", ec="#a0a0a0", lw=0.6, r=1, z=20)
-label(326, 358, "damage labels", fs=7, c=T1)
-label(326, 228, "failures" if SITE else "8 failures", fs=6.0, c=T3)
-label(282, 294, "candidates" if SITE else "600 candidates", fs=5.8, c=T3, rotation=90)
+rbox(290, 268, 72, 112, fc="none", ec="#a0a0a0", lw=0.6, r=1, z=20)
+label(326, 388, "damage labels", fs=7, c=T1)
+label(326, 258, "failures" if SITE else "8 failures", fs=6.0, c=T3)
+label(282, 324, "candidates" if SITE else "600 candidates", fs=5.8, c=T3, rotation=90)
 label(
   374,
-  322,
+  352,
   "x many decisions" if SITE else "x 85,835 decisions",
   fs=6.6,
   c=T1,
@@ -271,7 +271,7 @@ label(
 )
 label(
   374,
-  311,
+  341,
   "in random homes" if SITE else "in 991 random homes",
   fs=6.1,
   c=T3,
@@ -279,10 +279,10 @@ label(
 )
 
 # ===== (b) The student ==============================================================
-ax.plot([10, 476], [196, 196], color="#dddddd", lw=0.6, zorder=1)
+ax.plot([10, 476], [226, 226], color="#dddddd", lw=0.6, zorder=1)
 label(
   10,
-  184,
+  214,
   "(b)  The student: no imagining at run time"
   if SITE
   else "(b)  The student: no imagining at run time (4 ms vs the teacher's 22 to 25 ms)",
@@ -291,10 +291,10 @@ label(
   ha="left",
   w="bold",
 )
-YC, YO, YP = 150, 106, 42
+YC, YO, YP = 172, 116, 46
 IX, TX = 10, 150
 
-label(IX, YC + 16, "robot's recent motion", fs=6.6, c=T1, ha="left")
+label(IX, YC + 24, "robot's recent motion", fs=6.6, c=T1, ha="left")
 hist = S["history"]
 z = (hist - hist.mean(0)) / (hist.std(0) + 1e-3)
 DIV = LinearSegmentedColormap.from_list(
@@ -305,10 +305,10 @@ hx.set_aspect("auto")
 hx.imshow(
   z.T[::-1], cmap=DIV, vmin=-2.2, vmax=2.2, aspect="auto", interpolation="nearest"
 )
-EX0, EX1 = 78, 100
+EX0, EX1 = 80, 106
 ax.add_patch(
   Polygon(
-    [(EX0, YC - 14), (EX1, YC - 8), (EX1, YC + 8), (EX0, YC + 14)],
+    [(EX0, YC - 17), (EX1, YC - 10), (EX1, YC + 10), (EX0, YC + 17)],
     fc=ENC,
     ec=ENC_E,
     lw=0.8,
@@ -316,18 +316,18 @@ ax.add_patch(
     zorder=3,
   )
 )
-label((EX0 + EX1) / 2, YC, "frozen", fs=5.2, c=T2, rotation=90)
-label((EX1 + TX) / 2, YC + 11, "teacher's\nencoder", fs=5.0, c=T3, linespacing=1.0)
-arrow((IX + 58, YC), (EX0, YC))
+label((EX0 + EX1) / 2, YC, "frozen", fs=5.8, c=T2, rotation=90)
+label((EX1 + TX) / 2 - 1, YC + 12, "teacher's\nencoder", fs=5.6, c=T3, linespacing=1.0)
+arrow((IX + 58, YC), (EX0 - 1, YC))
 arrow((EX1, YC), (TX - 3, YC))
 cx1 = tokens(TX, YC, [MEM], MEM_E)
 label(TX - 2, YC + 12, "context", fs=6.3, c=MEM_E, ha="left")
 
-label(IX, YO + 20, "objects in view", fs=6.6, c=T1, ha="left")
+label(IX, YO + 27, "objects in view", fs=6.6, c=T1, ha="left")
 framed(
-  IX + 4, YO - 18, 62, 34, (-0.8, 3.2, -1.4, 1.6), fan=False, throws=False, boxes=True
+  IX + 4, YO - 20, 72, 40, (-0.9, 3.4, -1.6, 1.8), fan=False, throws=False, boxes=True
 )
-arrow((IX + 72, YO), (TX - 3, YO))
+arrow((IX + 80, YO), (TX - 3, YO))
 # Object tokens tinted by class as in the scene (classes stay unnamed): a mix
 # of the classes in view, alternating so the variety shows.
 _by = {}
@@ -353,41 +353,41 @@ label(
   c=OBJ_E,
 )
 
-label(IX, YP + 20, "planner's candidates", fs=6.6, c=T1, ha="left")
-framed(IX + 4, YP - 18, 62, 34, (-0.3, 2.0, -0.85, 1.0), throws=False)
-arrow((IX + 72, YP), (TX - 3, YP))
+label(IX, YP + 27, "planner's candidates", fs=6.6, c=T1, ha="left")
+framed(IX + 4, YP - 20, 72, 40, (-0.3, 2.1, -0.95, 1.05), throws=False)
+arrow((IX + 80, YP), (TX - 3, YP))
 qx1 = tokens(TX, YP, [QRY] * 5, QRY_E)
 label(
   (TX + qx1) / 2, YP + 12, "candidates" if SITE else "candidates (600)", fs=6.3, c=QRY_E
 )
 
-DX0, DX1, DY0, DY1 = 216, 300, 14, 172
+DX0, DX1, DY0, DY1 = 212, 306, 12, 198
 rbox(DX0, DY0, DX1 - DX0, DY1 - DY0, fc=DEC, ec=DEC_E, lw=0.9, r=6, z=2)
-rbox(DX0 + 6, 88, DX1 - DX0 - 12, 78, fc="white", ec=DEC_E, lw=0.6, r=4, z=3)
-label((DX0 + DX1) / 2, 138, "self-attention", fs=7, c=T1, w="bold")
+rbox(DX0 + 6, 112, DX1 - DX0 - 12, 80, fc="white", ec=DEC_E, lw=0.6, r=4, z=3)
+label((DX0 + DX1) / 2, 160, "self-attention", fs=7, c=T1, w="bold")
 label(
   (DX0 + DX1) / 2,
-  122,
+  144,
   "context + objects" if SITE else "context + objects (x2)",
-  fs=5.2,
+  fs=5.8,
   c=T3,
 )
-rbox(DX0 + 6, 20, DX1 - DX0 - 12, 52, fc="white", ec=DEC_E, lw=0.6, r=4, z=3)
-label((DX0 + DX1) / 2, 54, "cross-attention", fs=7, c=T1, w="bold")
+rbox(DX0 + 6, 18, DX1 - DX0 - 12, 72, fc="white", ec=DEC_E, lw=0.6, r=4, z=3)
+label((DX0 + DX1) / 2, 68, "cross-attention", fs=7, c=T1, w="bold")
 label(
   (DX0 + DX1) / 2,
-  38,
+  47,
   "each candidate to\nthe scene" if SITE else "each candidate to\nthe scene (x2)",
-  fs=5.6,
+  fs=5.8,
   c=T3,
   linespacing=1.1,
 )
-arrow(((DX0 + DX1) / 2, 88), ((DX0 + DX1) / 2, 72), c=DEC_E)
+arrow(((DX0 + DX1) / 2, 112), ((DX0 + DX1) / 2, 90), c=DEC_E)
 for y, x1 in ((YC, cx1), (YO, ox1), (YP, qx1)):
   arrow((x1 + 2, y), (DX0 + 6, y))
 
-OX0, OY0, OW, OH = 318, 102, 158, 76
-arrow((DX1 - 6, 46), (OX0, OY0 + 24))
+OX0, OY0, OW, OH = 318, 118, 158, 86
+arrow((DX1 - 6, 54), (OX0, OY0 + 26))
 rbox(OX0, OY0, OW, OH, fc="white", ec="#9a9a9a", lw=0.7, r=4, z=1.5)
 label(
   OX0 + 6, OY0 + OH - 9, "per candidate: damage per failure", fs=6.4, c=T1, ha="left"
@@ -400,7 +400,7 @@ ba = fig.add_axes(
     (OX0 + 16) / (FW * 100),
     (OY0 + 17) / (FH * 100),
     (OW - 22) / (FW * 100),
-    (OH - 42) / (FH * 100),
+    (OH - 48) / (FH * 100),
   )
 )
 xs = np.arange(len(names))
@@ -409,7 +409,7 @@ ba.scatter(xs, tea, s=6, color=FAIL_D, zorder=3, label="teacher (label)")
 ba.set_ylim(0, 1.12 * max(stu.max(), tea.max()))
 ba.set_xticks(xs)
 ba.set_xticklabels([])
-ba.set_xlabel("failures", fontsize=5.6, color=T3, labelpad=2)
+ba.set_xlabel("failures", fontsize=5.8, color=T3, labelpad=2)
 ba.tick_params(axis="y", labelsize=4.6, length=1.5, pad=1)
 ba.tick_params(axis="x", length=0, pad=1)
 if SITE:
@@ -419,7 +419,7 @@ for sp in ("top", "right"):
 for sp in ("left", "bottom"):
   ba.spines[sp].set_linewidth(0.5)
 ba.legend(
-  fontsize=4.6,
+  fontsize=5.2,
   frameon=False,
   loc="lower left",
   bbox_to_anchor=(0, 1.0),
@@ -429,10 +429,10 @@ ba.legend(
   columnspacing=1,
 )
 
-arrow((366, 246), (446, OY0 + OH + 2), c=FAIL_E, lw=0.8, ls=(0, (3, 2)), rad=-0.2)
+arrow((366, 276), (446, OY0 + OH + 2), c=FAIL_E, lw=0.8, ls=(0, (3, 2)), rad=-0.2)
 label(
   428,
-  214,
+  244,
   "trained on the labels",
   fs=6.4,
   c=FAIL_E,
@@ -441,16 +441,16 @@ label(
 
 # ----- the cost, and its use inside the MPPI planner -------------------------------
 MX = OX0 + OW / 2
-arrow((MX, OY0), (MX, 93))
-rbox(OX0 + 22, 79, OW - 44, 14, fc="#fbeee6", ec=FAIL_E, lw=0.7, r=7, z=3)
-label(MX, 86, r"damage cost $= \Sigma_f\; p(f)\, d_f$", fs=6.0, c=T1)
-arrow((MX, 79), (MX, 70))
-PX0, PY0, PW, PH = OX0, 10, OW, 60
+arrow((MX, OY0), (MX, 109))
+rbox(OX0 + 22, 95, OW - 44, 14, fc="#fbeee6", ec=FAIL_E, lw=0.7, r=7, z=3)
+label(MX, 102, r"damage cost $= \Sigma_f\; p(f)\, d_f$", fs=6.0, c=T1)
+arrow((MX, 95), (MX, 86))
+PX0, PY0, PW, PH = OX0, 10, OW, 76
 rbox(PX0, PY0, PW, PH, fc="#eef6f0", ec=QRY_E, lw=0.8, r=4, z=1.5)
 framed(
   PX0 + 4,
   PY0 + 4,
-  66,
+  58,
   PH - 8,
   (-0.3, 2.0, -0.85, 1.0),
   throws=False,
@@ -459,23 +459,23 @@ framed(
 pa = fig.axes[-1]
 mean = np.einsum("c,ctk->tk", S["w_student"], S["paths"])
 pa.plot(*mean.T, color="#111111", lw=1.1, zorder=9, solid_capstyle="round")
-TXT = PX0 + 76
-label(TXT, PY0 + PH - 11, "MPPI planner", fs=7, c=T1, w="bold", ha="left")
+TXT = PX0 + 68
+label(TXT, PY0 + PH - 10, "MPPI planner", fs=7, c=T1, w="bold", ha="left")
 label(
   TXT,
-  PY0 + PH - 34,
-  "adds the damage cost\nto its own critics and\naverages the samples,\nlow cost weighted most",
-  fs=5.0,
+  PY0 + 38,
+  "adds the damage cost to\nits own critics, then\naverages the samples,\nlow cost weighted most",
+  fs=5.4,
   c=T3,
   ha="left",
   linespacing=1.15,
 )
-label(TXT, PY0 + 7, "bold: the plan it runs", fs=5.0, c=T1, ha="left")
+label(TXT, PY0 + 10, "bold: the plan it runs", fs=5.4, c=T1, ha="left")
 # Replanning closes the loop: the planner draws the next candidates.
 ax.plot([PX0, 41, 41], [5, 5, 5], color=QRY_E, lw=0.7, ls=(0, (3, 2)), zorder=4)
 ax.plot([PX0, PX0], [5, PY0], color=QRY_E, lw=0.7, ls=(0, (3, 2)), zorder=4)
-arrow((41, 5), (41, YP - 18), c=QRY_E, lw=0.7, ls=(0, (3, 2)))
-label(130, 11, "replan: next candidates", fs=5.2, c=QRY_E)
+arrow((41, 5), (41, YP - 20), c=QRY_E, lw=0.7, ls=(0, (3, 2)))
+label(150, 11, "replan: next candidates", fs=5.8, c=QRY_E)
 
 for ext in ("pdf", "png"):
   fig.savefig(OUT / f"{NAME}.{ext}", pad_inches=0.0)
