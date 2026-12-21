@@ -1,8 +1,9 @@
 """Failure-Conditioned Kinodynamic Model: full-width paper figure (one real sample).
 
-  uv run python failbench/paper_figures/kinodynamic/fig_full.py [out_dir]
+  uv run python failbench/paper_figures/kinodynamic/fig_full.py [out_dir] [--site]
 Reads assets/ (sample_home.npz, robot_FR.png, robot_top.png); writes
-fig_kinodynamic.pdf/png to out_dir (default: ./out next to this file).
+fig_kinodynamic.pdf/png (with --site: fig_kinodynamic_site.*, no numbers) to out_dir
+(default: ./out next to this file).
 """
 
 import sys
@@ -25,7 +26,10 @@ from matplotlib.patches import (
 from scipy.ndimage import rotate
 
 HERE = Path(__file__).parent / "assets"
-OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "out"
+# --site: the project-page variant, with no numbers (fig_kinodynamic_site.*).
+SITE = "--site" in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "--site"]
+OUT = Path(ARGS[0]) if ARGS else Path(__file__).parent / "out"
 OUT.mkdir(parents=True, exist_ok=True)
 S = np.load(HERE / "sample_home.npz")
 
@@ -136,7 +140,9 @@ image(
   vmax=2.2,
   interpolation="nearest",
 )
-label(IX + 50, YC - 33, "state history (2 s)", fs=6.3, c=T3)
+label(
+  IX + 50, YC - 33, "state history" if SITE else "state history (2 s)", fs=6.3, c=T3
+)
 EX0, EX1 = 122, 150
 ax.add_patch(
   Polygon(
@@ -336,5 +342,5 @@ label(
 )
 
 for ext in ("pdf", "png"):
-  fig.savefig(OUT / f"fig_kinodynamic.{ext}", pad_inches=0.0)
+  fig.savefig(OUT / f"fig_kinodynamic{'_site' if SITE else ''}.{ext}", pad_inches=0.0)
 print("saved", OUT)
